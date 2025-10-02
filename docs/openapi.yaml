@@ -1,0 +1,198 @@
+openapi: 3.0.3
+info:
+  title: API de Autenticación y Administración
+  description: API en Flask con JWT para registro, login, perfil, estadísticas y salud del sistema.
+  version: "1.0.0"
+servers:
+  - url: http://localhost:5000
+    description: Servidor local de desarrollo
+
+tags:
+  - name: Autenticación
+    description: Endpoints de registro e inicio de sesión
+  - name: Usuario
+    description: Endpoints relacionados con el perfil de usuario
+  - name: Administración
+    description: Endpoints para administración y estadísticas
+  - name: Sistema
+    description: Endpoints de monitoreo de salud
+
+paths:
+  /auth/register:
+    post:
+      summary: Registrar un nuevo usuario
+      tags: [Autenticación]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - username
+                - email
+                - password
+                - role
+              properties:
+                username:
+                  type: string
+                  example: jose
+                email:
+                  type: string
+                  example: jose@email.com
+                password:
+                  type: string
+                  example: "123456"
+                role:
+                  type: string
+                  enum: [admin, user]
+      responses:
+        "201":
+          description: Usuario registrado exitosamente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "400":
+          description: Error en los datos proporcionados
+        "500":
+          description: No se pudo generar el token
+
+  /auth/login:
+    post:
+      summary: Iniciar sesión
+      tags: [Autenticación]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+                - role
+              properties:
+                email:
+                  type: string
+                  example: jose@email.com
+                password:
+                  type: string
+                  example: "123456"
+                role:
+                  type: string
+                  enum: [admin, user]
+      responses:
+        "200":
+          description: Inicio de sesión exitoso
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Credenciales inválidas
+
+  /profile:
+    get:
+      summary: Obtener perfil del usuario autenticado
+      tags: [Usuario]
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Información del perfil
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: "#/components/schemas/User"
+        "401":
+          description: Token no válido o ausente
+        "404":
+          description: Usuario no encontrado
+
+  /admin/stats:
+    get:
+      summary: Obtener estadísticas de usuarios
+      tags: [Administración]
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Estadísticas de la plataforma
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  stats:
+                    type: object
+                    properties:
+                      Total de usuarios en la plataforma:
+                        type: integer
+                        example: 42
+        "401":
+          description: Token no válido o ausente
+        "403":
+          description: Acceso denegado, requiere rol admin
+
+  /health:
+    get:
+      summary: Verificar estado del sistema
+      tags: [Sistema]
+      responses:
+        "200":
+          description: Estado del sistema
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status_sistema:
+                    type: string
+                    example: activo
+                  Fecha y hora:
+                    type: string
+                    format: date-time
+                    example: "2025-10-01T19:30:00"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        username:
+          type: string
+          example: jose
+        email:
+          type: string
+          example: jose@email.com
+        role:
+          type: string
+          enum: [admin, user]
+
+    AuthResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: "Inicio de sesión exitoso"
+        user:
+          $ref: "#/components/schemas/User"
+        access_token:
+          type: string
+          example: "jwt.token.here"
+        refresh_token:
+          type: string
+          example: "jwt.refresh.token.here"
