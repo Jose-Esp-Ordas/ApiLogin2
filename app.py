@@ -3,7 +3,7 @@ from datetime import timedelta , datetime
 from flask import Flask, request, jsonify
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
-from flask_jwt_extended import( JWTManager, create_access_token, create_refresh_token , jwt_required, get_jwt_identity, verify_jwt_in_request)
+from flask_jwt_extended import( JWTManager, create_access_token, create_refresh_token, get_jwt, get_jwt_identity , jwt_required, get_jwt, verify_jwt_in_request)
 from models import User, db
 from dotenv import load_dotenv
 from email_validator import validate_email, EmailNotValidError
@@ -67,7 +67,11 @@ def register():
     # verificar que el email no exista
     if User.query.filter_by(email=email).first():
         return jsonify({"error": "El email ya está registrado"}), 400
-    
+
+    # verificar que el usuario no exista
+    if User.query.filter_by(username=data['username']).first():
+        return jsonify({"error": "El nombre de usuario ya está registrado"}), 400
+
     user = User(username=data['username'], email=email, role=role)
     user.set_password(password)
     db.session.add(user)
@@ -89,7 +93,7 @@ def register():
 
 @app.post('/auth/login')
 def login():
-    data, error = _required_json(['email', 'password', 'role'])
+    data, error = _required_json(['email', 'password'])
     if error:
         return error
     
@@ -99,10 +103,6 @@ def login():
     except ValueError as e:
         return jsonify({"error": f'Email inválido {str(e)}'}), 400
     
-    # validar rol
-    role = data['role']
-    if role not in ['admin', 'user']:
-        return jsonify({"error": "Rol inválido, debe ser 'admin' o 'user'"}), 400
 
     user = User.query.filter_by(email=email).first()
     if not user or not user.check_password(data['password']):
@@ -121,18 +121,33 @@ def login():
         "refresh_token": refresh_token
     }), 200
 
+@app.get("/refresh")
+@jwt_required(refresh=True)
+def refresh():
+    user_id = get_jwt_identity()
+    user = User.query.get(user_id)
+    if not user:
+        return jsonify({"error": "Usuario no encontrado"}), 404
 
-def procesar_rol():
+    access_token = create_access_token(identity=user.id, additional_claims={"email": user.email, "role": user.role})
+    if not access_token:
+        return jsonify({"error": "No se pudo generar el token"}), 500
+
+    return jsonify({
+        "access_token": access_token
+    }), 200
+
+def procesar_admin():
     def wrapper(fn):
         @wraps(fn)
         @jwt_required()
         def decorator(*args, **kwargs):
             verify_jwt_in_request(optional=True)
-            claims = get_jwt_identity()
+            claims = get_jwt()
             if not claims:
                 return jsonify({"error": "Token no proporcionado o inválido"}), 401
-
-            user = User.query.get(claims)
+            user_id = claims["id"]
+            user = User.query.get(user_id)
             if not user:
                 return jsonify({"error": "Usuario no encontrado"}), 404
 
@@ -145,7 +160,7 @@ def procesar_rol():
 
 
 """ @app.route("/protected", methods=["GET"])
-@procesar_rol()
+@procesar_admin()
 def protected():
     return jsonify(foo="bar") """
 
@@ -153,7 +168,8 @@ def protected():
 @app.get('/profile')
 @jwt_required()
 def profile():
-    user_id = get_jwt_identity()
+    claims = get_jwt_identity()
+    user_id = claims["id"]
     user = User.query.get(user_id)
     if not user:
         return jsonify({"error": "Usuario no encontrado"}), 404
@@ -161,10 +177,11 @@ def profile():
 
 
 @app.get('/admin/stats')
-@procesar_rol()
+@procesar_admin()
+@jwt_required()
 def admin_stats():
     user_count = db.session.query(User).filter_by(role='user').count()
-    return jsonify({"stats": {"Total de usuarios en la plataforma": user_count}}), 200
+    return jsonify({"stats": f"Total de usuarios en la plataforma: {user_count}"}), 200
 
 
 @app.get('/health')
